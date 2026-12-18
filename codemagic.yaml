@@ -1,0 +1,60 @@
+workflows:
+  chatgpt-ui-demo:
+    name: Tryout ChatGPT UI Demo IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+    scripts:
+      - name: Checkout upstream
+        script: |
+          git clone --depth 1 https://github.com/bryanrg22/chatgpt-ios-ui upstream
+      - name: Build unsigned app
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild build -project upstream/Examples/ChatGPTUIDemo/ChatGPTUIDemo.xcodeproj -scheme ChatGPTUIDemo -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$CM_BUILD_DIR/DD" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM=
+      - name: Package IPA
+        script: |
+          set -euo pipefail
+          app=$(find "$CM_BUILD_DIR/DD/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' | head -1)
+          test -n "$app"
+          rm -rf "$app/PlugIns" "$app/Watch" "$app/_CodeSignature"
+          ver=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")
+          build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")
+          mkdir -p Payload dist && cp -R "$app" Payload/
+          zip -qry "dist/ChatGPT-UI-Demo-${ver}-${build}-unsigned.ipa" Payload
+          ls -lh dist/
+    artifacts:
+      - dist/*.ipa
+  nanocode-demo:
+    name: Tryout Nanocode Demo IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      xcode: latest
+    scripts:
+      - name: Checkout upstream and generate project
+        script: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/nanocodexyz/nanocode-swift upstream
+          brew install xcodegen
+          cd upstream/Examples/Demo && xcodegen generate
+      - name: Build unsigned app
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild build -project upstream/Examples/Demo/NanocodeDemo.xcodeproj -scheme NanocodeDemo-iOS -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$CM_BUILD_DIR/DD" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM=
+      - name: Package IPA
+        script: |
+          set -euo pipefail
+          app=$(find "$CM_BUILD_DIR/DD/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' | head -1)
+          test -n "$app"
+          rm -rf "$app/PlugIns" "$app/Watch" "$app/_CodeSignature"
+          ver=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")
+          build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")
+          mkdir -p Payload dist && cp -R "$app" Payload/
+          zip -qry "dist/Nanocode-Demo-${ver}-${build}-unsigned.ipa" Payload
+          ls -lh dist/
+    artifacts:
+      - dist/*.ipa
