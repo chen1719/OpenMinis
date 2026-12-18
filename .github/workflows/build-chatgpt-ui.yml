@@ -1,0 +1,76 @@
+name: Tryout ChatGPT UI Demo IPA
+
+on:
+  push:
+    branches: [chat-ui-tryouts]
+    paths: ['.github/workflows/build-chatgpt-ui.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.4.1.app/Contents/Developer
+    steps:
+      - name: Checkout upstream
+        uses: actions/checkout@v4
+        with:
+          repository: bryanrg22/chatgpt-ios-ui
+          path: upstream
+
+      - name: Build unsigned app
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild build \
+            -project upstream/Examples/ChatGPTUIDemo/ChatGPTUIDemo.xcodeproj \
+            -scheme ChatGPTUIDemo \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DD" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM=
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          app=$(find "$RUNNER_TEMP/DD/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' | head -1)
+          echo "app=$app"
+          test -n "$app"
+          rm -rf "$app/PlugIns" "$app/Watch" "$app/_CodeSignature"
+          ver=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")
+          build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")
+          bid=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
+          minos=$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist")
+          echo "version=$ver build=$build bundle=$bid minos=$minos"
+          mkdir -p Payload dist
+          cp -R "$app" Payload/
+          ipa="ChatGPT-UI-Demo-${ver}-${build}-unsigned.ipa"
+          zip -qry "dist/$ipa" Payload
+          shasum -a 256 "dist/$ipa"
+          {
+            echo "IPA_NAME=$ipa"
+            echo "APP_VER=$ver"
+            echo "APP_BUILD=$build"
+            echo "APP_BID=$bid"
+            echo "APP_MINOS=$minos"
+            echo "UPSTREAM_SHA=$(git -C upstream rev-parse HEAD)"
+          } >> "$GITHUB_ENV"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="tryout-chatgpt-ui-${GITHUB_RUN_NUMBER}"
+          notes="Unsigned tryout IPA of bryanrg22/chatgpt-ios-ui demo (upstream $UPSTREAM_SHA). Version $APP_VER ($APP_BUILD), bundle $APP_BID, minimum iOS $APP_MINOS. Widget extension stripped for LiveContainer. UI demo only: canned replies, no networking/API keys/login."
+          gh release create "$tag" "dist/$IPA_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "ChatGPT UI Demo $APP_VER ($APP_BUILD) tryout" \
+            --notes "$notes" \
+            --prerelease
